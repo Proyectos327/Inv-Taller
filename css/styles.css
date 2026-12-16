@@ -1,0 +1,5 @@
+/* Archivo maestro de estilos (importa los módulos separados) */
+@import url("./variables.css");
+@import url("./layout.css");
+@import url("./forms.css");
+@import url("./components.css");

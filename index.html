@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Control de Inventario | Taller de Computación</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+
+  <!-- PANTALLA DE INICIO DE SESIÓN -->
+  <section id="login-view" class="login-wrapper">
+    <div class="login-card">
+      <div class="login-logos">
+        <img src="assets/img/logo-taller.svg" alt="Logo Taller" onerror="this.style.display='none'">
+        <img src="assets/img/logo-institucion.svg" alt="Logo Institución" onerror="this.style.display='none'">
+      </div>
+      <h1>Control de Inventario</h1>
+      <p class="subtitle">Taller de Hardware, Equipos y Repuestos de Computación</p>
+
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-email">Correo Electrónico</label>
+          <input type="email" id="login-email" placeholder="usuario@taller.com" autocomplete="email" required />
+        </div>
+        <div class="form-group">
+          <label for="login-pass">Contraseña</label>
+          <input type="password" id="login-pass" placeholder="••••••••" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-login">
+          Iniciar Sesión
+        </button>
+      </form>
+
+      <div id="login-error" class="alert alert-danger hidden"></div>
+
+      <div class="login-footer">
+        <small>Acceso corporativo monitoreado. Cada perfil carga su entorno autorizado en el programa.</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- PANTALLA DE ACCESO RESTRINGIDO / PENDIENTE DE ACTIVACIÓN -->
+  <section id="unassigned-view" class="login-wrapper hidden">
+    <div class="login-card">
+      <h2>Perfil Pendiente de Activación</h2>
+      <p class="subtitle" style="margin-top:8px;">
+        La cuenta <strong id="unassigned-email"></strong> aún no tiene permisos activos en el programa.
+      </p>
+      <div class="alert alert-warning">
+        <strong>Código de Identificación de Cuenta:</strong><br>
+        <code id="unassigned-uid" style="word-break:break-all; font-size:0.82rem;"></code>
+      </div>
+      <p style="font-size:0.86rem; color:var(--text-secondary); margin:14px 0;">
+        Comuníquese con el <strong>Administrador del Programa</strong> y facilítele este código de identificación para habilitar su acceso.
+      </p>
+      <button id="btn-unassigned-logout" class="btn btn-outline btn-block">Volver al Inicio</button>
+    </div>
+  </section>
+
+  <!-- PANEL PRINCIPAL DEL PROGRAMA -->
+  <div id="app-view" class="app-layout hidden">
+    <!-- BARRA SUPERIOR -->
+    <header class="topbar" id="main-topbar">
+      <div class="topbar-left">
+        <img src="assets/img/logo-taller.svg" alt="Logo Taller" class="header-logo">
+        <span class="divider">|</span>
+        <img src="assets/img/logo-institucion.svg" alt="Logo Institución" class="header-logo">
+      </div>
+      <div class="topbar-right">
+        <button id="btn-admin-notif-bell" class="notif-bell-btn admin-only hidden" type="button" title="Ir a revisar solicitudes pendientes">
+          <span>🔔 Pendientes</span>
+          <span id="admin-notif-count" class="notif-badge">0</span>
+        </button>
+        <span id="connection-badge" class="badge badge-online" title="Caché local activa + sincronización incremental">● Caché Local + En Línea</span>
+        <div class="user-pill">
+          <span id="current-user-email">usuario@taller.com</span>
+          <span id="current-user-role" class="role-tag">Técnico</span>
+        </div>
+        <button id="btn-change-pass" class="btn btn-outline btn-sm" title="Enviar enlace seguro para cambiar mi contraseña">Mi Clave</button>
+        <button id="btn-logout" class="btn btn-outline btn-sm">Cerrar Sesión</button>
+      </div>
+    </header>
+
+    <!-- BANNER DE NOTIFICACIÓN EN VIVO PARA EL ADMINISTRADOR -->
+    <div id="admin-pending-banner" class="admin-alert-banner admin-only hidden">
+      <div class="admin-alert-content">
+        <span class="admin-alert-dot"></span>
+        <span id="admin-pending-banner-text">Tiene solicitudes de edición pendientes de revisión.</span>
+      </div>
+      <button type="button" id="btn-banner-open-requests" class="btn btn-warning btn-xs">Revisar Solicitudes</button>
+    </div>
+
+    <!-- NAVEGACIÓN POR PESTAÑAS -->
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="tab-general">Vista General</button>
+      <button class="tab-btn" data-tab="tab-piezas">Piezas Individuales</button>
+      <button class="tab-btn" data-tab="tab-equipos">Equipos Completos</button>
+      <button class="tab-btn" data-tab="tab-solicitudes" id="tab-btn-solicitudes">
+        Solicitudes de Edición <span id="tab-req-badge" class="tab-pill-badge hidden">0</span>
+      </button>
+      <button class="tab-btn admin-only hidden" data-tab="tab-auditoria">Reporte de Accesos y Acciones</button>
+      <button class="tab-btn" data-tab="tab-leyenda">Leyenda e Instrucciones</button>
+    </nav>
+
+    <main class="container">
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 1: VISTA GENERAL (CONSOLIDADO PIEZAS + EQUIPOS)         -->
+      <!-- =============================================================== -->
+      <section id="tab-general" class="tab-content active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Total Piezas (General)</span>
+            <strong id="kpi-gen-total-piezas">0</strong>
+            <small class="kpi-sub" id="kpi-gen-desglose">0 sueltas + 0 en equipos</small>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Equipos Registrados</span>
+            <strong id="kpi-gen-equipos">0</strong>
+            <small class="kpi-sub">Torres, Laptops, All-in-One</small>
+          </div>
+          <div class="kpi-card kpi-ok">
+            <span class="kpi-label">Piezas Operativas / Nuevas</span>
+            <strong id="kpi-gen-operativas">0</strong>
+            <small class="kpi-sub">Listas para ensamblar o asignar</small>
+          </div>
+          <div class="kpi-card kpi-warn">
+            <span class="kpi-label">En Revisión / Dañadas</span>
+            <strong id="kpi-gen-revision">0</strong>
+            <small class="kpi-sub">Requieren diagnóstico o descarte</small>
+          </div>
+        </div>
+
+        <div class="category-summary-card">
+          <div class="category-summary-header">
+            <h3>Conteo General por Tipo de Pieza</h3>
+            <small>Haz clic en una tarjeta para filtrar el inventario unificado</small>
+          </div>
+          <div id="category-pills-grid" class="category-pills-grid"></div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="gen-search-input" placeholder="Buscar por código, pieza, equipo, marca o serial..." />
+            <select id="gen-filter-category">
+              <option value="">Todas las categorías de piezas</option>
+              <option value="Procesador (CPU)">Procesador (CPU)</option>
+              <option value="Memoria RAM">Memoria RAM</option>
+              <option value="Almacenamiento (SSD/HDD)">Almacenamiento (SSD/HDD)</option>
+              <option value="Tarjeta Madre (Motherboard)">Tarjeta Madre (Motherboard)</option>
+              <option value="Fuente de Poder (PSU)">Fuente de Poder (PSU)</option>
+              <option value="Tarjeta Gráfica (GPU)">Tarjeta Gráfica (GPU)</option>
+              <option value="Case / Gabinete">Case / Gabinete</option>
+              <option value="Pantalla / Monitor">Pantalla / Monitor</option>
+              <option value="Periféricos / Cables">Periféricos / Cables</option>
+              <option value="Redes / Conectividad">Redes / Conectividad</option>
+              <option value="Otro">Otro</option>
+            </select>
+            <select id="gen-filter-origin">
+              <option value="">Todo origen (Sueltas + En Equipo)</option>
+              <option value="suelta">Solo Piezas Sueltas</option>
+              <option value="equipo">Solo Instaladas en Equipos</option>
+            </select>
+            <select id="gen-filter-status">
+              <option value="">Todos los estados</option>
+              <option value="Nuevo">Nuevo</option>
+              <option value="Operativo (Usado)">Operativo (Usado)</option>
+              <option value="En Revisión">En Revisión</option>
+              <option value="Dañado / Descarte">Dañado / Descarte</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-export-general-csv" class="btn btn-outline">Exportar General CSV</button>
+            <button id="btn-quick-salida-piece" class="btn btn-warning">📤 Salida de Piezas</button>
+            <button id="btn-quick-new-piece" class="btn btn-outline">+ Pieza Individual</button>
+            <button id="btn-quick-new-equip" class="btn btn-primary">+ Equipo Completo</button>
+          </div>
+        </div>
+
+        <div id="gen-filter-banner" class="filter-result-banner">
+          <span>Mostrando <strong id="gen-filtered-count">0</strong> piezas totales (<span id="gen-filtered-rows">0</span> registros) según los filtros aplicados.</span>
+          <button type="button" id="btn-clear-gen-filters" class="btn btn-outline btn-xs hidden">Limpiar filtros</button>
+        </div>
+
+        <div class="table-card">
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Pieza / Componente</th>
+                  <th>Categoría</th>
+                  <th>Marca / Modelo</th>
+                  <th>Serial (S/N)</th>
+                  <th>Origen</th>
+                  <th>Cant.</th>
+                  <th>Estado</th>
+                  <th>Ubicación</th>
+                </tr>
+              </thead>
+              <tbody id="general-tbody">
+                <tr><td colspan="9" class="text-center">Cargando vista general...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 2: PIEZAS INDIVIDUALES (SUELTAS EN TALLER)              -->
+      <!-- =============================================================== -->
+      <section id="tab-piezas" class="tab-content hidden">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Registros Individuales</span>
+            <strong id="kpi-total-items">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Unidades Sueltas</span>
+            <strong id="kpi-total-stock">0</strong>
+          </div>
+          <div class="kpi-card kpi-ok">
+            <span class="kpi-label">Operativas / Nuevas</span>
+            <strong id="kpi-operativas">0</strong>
+          </div>
+          <div class="kpi-card kpi-warn">
+            <span class="kpi-label">Sin Serial Registrado</span>
+            <strong id="kpi-sin-serial">0</strong>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="search-input" placeholder="Buscar por código, pieza, marca, serial o ubicación..." />
+            <select id="filter-category">
+              <option value="">Todas las categorías</option>
+              <option value="Procesador (CPU)">Procesador (CPU)</option>
+              <option value="Memoria RAM">Memoria RAM</option>
+              <option value="Almacenamiento (SSD/HDD)">Almacenamiento (SSD/HDD)</option>
+              <option value="Tarjeta Madre (Motherboard)">Tarjeta Madre (Motherboard)</option>
+              <option value="Fuente de Poder (PSU)">Fuente de Poder (PSU)</option>
+              <option value="Tarjeta Gráfica (GPU)">Tarjeta Gráfica (GPU)</option>
+              <option value="Case / Gabinete">Case / Gabinete</option>
+              <option value="Pantalla / Monitor">Pantalla / Monitor</option>
+              <option value="Periféricos / Cables">Periféricos / Cables</option>
+              <option value="Redes / Conectividad">Redes / Conectividad</option>
+              <option value="Otro">Otro</option>
+            </select>
+            <select id="filter-status">
+              <option value="">Todos los estados</option>
+              <option value="Nuevo">Nuevo</option>
+              <option value="Operativo (Usado)">Operativo (Usado)</option>
+              <option value="En Revisión">En Revisión</option>
+              <option value="Dañado / Descarte">Dañado / Descarte</option>
+            </select>
+            <select id="filter-serial">
+              <option value="">Todos (Serial)</option>
+              <option value="con">Con Serial</option>
+              <option value="sin">Sin Serial</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-export-csv" class="btn btn-outline">Exportar Piezas CSV</button>
+            <button id="btn-open-salida-modal" class="btn btn-warning">📤 Registrar Salida</button>
+            <button id="btn-open-modal" class="btn btn-primary">+ Registrar Pieza</button>
+          </div>
+        </div>
+
+        <div id="piezas-filter-banner" class="filter-result-banner">
+          <span>Resultado filtrado: <strong id="piezas-filtered-units">0</strong> unidades sueltas en <strong id="piezas-filtered-rows">0</strong> registros.</span>
+          <button type="button" id="btn-clear-piezas-filters" class="btn btn-outline btn-xs hidden">Limpiar filtros</button>
+        </div>
+
+        <div class="table-card">
+          <div class="table-responsive">
+            <table id="inventory-table">
+              <thead>
+                <tr>
+                  <th>Código Único</th>
+                  <th>Pieza / Componente</th>
+                  <th>Categoría</th>
+                  <th>Marca / Modelo</th>
+                  <th>Serial (S/N)</th>
+                  <th>Cantidad</th>
+                  <th>Estado</th>
+                  <th>Ubicación</th>
+                  <th class="col-actions">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-tbody">
+                <tr><td colspan="9" class="text-center">Cargando inventario de piezas...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 3: EQUIPOS COMPLETOS (CON DESGLOSE DE PIEZAS Y SERIAL)  -->
+      <!-- =============================================================== -->
+      <section id="tab-equipos" class="tab-content hidden">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Total Equipos</span>
+            <strong id="kpi-eq-total">0</strong>
+          </div>
+          <div class="kpi-card kpi-ok">
+            <span class="kpi-label">Equipos Operativos</span>
+            <strong id="kpi-eq-operativos">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Piezas en Equipos</span>
+            <strong id="kpi-eq-piezas">0</strong>
+          </div>
+          <div class="kpi-card kpi-warn">
+            <span class="kpi-label">En Revisión / Descarte</span>
+            <strong id="kpi-eq-revision">0</strong>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <input type="text" id="eq-search-input" placeholder="Buscar equipo por código, nombre, serial equipo o pieza interna..." />
+            <select id="eq-filter-type">
+              <option value="">Todos los tipos de equipo</option>
+              <option value="PC de Escritorio (Torre)">PC de Escritorio (Torre)</option>
+              <option value="Laptop / Portátil">Laptop / Portátil</option>
+              <option value="All-in-One (Todo en Uno)">All-in-One (Todo en Uno)</option>
+              <option value="Servidor">Servidor</option>
+              <option value="Otro Equipo">Otro Equipo</option>
+            </select>
+            <select id="eq-filter-status">
+              <option value="">Todos los estados</option>
+              <option value="Operativo">Operativo</option>
+              <option value="En Revisión">En Revisión</option>
+              <option value="Para Despiece">Para Despiece</option>
+              <option value="Dañado / Descarte">Dañado / Descarte</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-export-eq-csv" class="btn btn-outline">Exportar Equipos CSV</button>
+            <button id="btn-open-eq-modal" class="btn btn-primary">+ Registrar Equipo</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Código Equipo</th>
+                  <th>Equipo / Descripción</th>
+                  <th>Tipo / Marca</th>
+                  <th>Serial Equipo</th>
+                  <th>Piezas Internas</th>
+                  <th>Estado</th>
+                  <th>Ubicación / Asignación</th>
+                  <th class="col-actions">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="equipos-tbody">
+                <tr><td colspan="8" class="text-center">Cargando equipos registrados...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 4: SOLICITUDES DE EDICIÓN (TÉCNICOS <-> ADMINISTRADOR)  -->
+      <!-- =============================================================== -->
+      <section id="tab-solicitudes" class="tab-content hidden">
+        <div class="section-header">
+          <div>
+            <h2 id="req-section-title">Solicitudes de Edición</h2>
+            <p id="req-section-subtitle">Los cambios propuestos por los técnicos requieren aprobación del administrador antes de aplicarse.</p>
+          </div>
+          <div class="toolbar-actions">
+            <select id="req-filter-status" style="min-width:210px; height:38px;">
+              <option value="pendiente">Pendientes de aprobación</option>
+              <option value="">Todas las solicitudes</option>
+              <option value="aprobada">Aprobadas</option>
+              <option value="rechazada">Rechazadas</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Solicitante</th>
+                  <th>Tipo / Registro</th>
+                  <th>Motivo y Cambios Solicitados</th>
+                  <th>Estado</th>
+                  <th class="col-actions">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="requests-tbody">
+                <tr><td colspan="6" class="text-center">Cargando solicitudes de edición...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 5: AUDITORÍA Y ACCESOS (EXCLUSIVO ADMINISTRADOR)        -->
+      <!-- =============================================================== -->
+      <section id="tab-auditoria" class="tab-content admin-only hidden">
+        <div class="section-header">
+          <div>
+            <h2>Bitácora de Accesos y Movimientos</h2>
+            <p>Registro inmutable de inicios de sesión, altas, ediciones, solicitudes aprobadas/rechazadas y despieces.</p>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-refresh-audit" class="btn btn-outline">Actualizar Bitácora</button>
+            <button id="btn-export-audit" class="btn btn-outline">Exportar Bitácora CSV</button>
+          </div>
+        </div>
+
+        <div class="table-card">
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fecha y Hora</th>
+                  <th>Usuario</th>
+                  <th>Rol</th>
+                  <th>Tipo de Acción</th>
+                  <th>Código / Referencia</th>
+                  <th>Detalle del Movimiento</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody">
+                <tr><td colspan="6" class="text-center">Cargando registros de auditoría...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================== -->
+      <!-- PESTAÑA 6: LEYENDA E INSTRUCCIONES                              -->
+      <!-- =============================================================== -->
+      <section id="tab-leyenda" class="tab-content hidden">
+        <div class="guide-grid">
+          <div class="guide-card">
+            <h3>Niveles de Control: General e Individual</h3>
+            <ul class="legend-list">
+              <li><strong>Vista General:</strong> Consolida automáticamente las <em>piezas sueltas</em> más las <em>piezas instaladas dentro de equipos</em>. Al filtrar por categoría (ej. Memoria RAM o Procesador), muestra el total exacto disponible en todo el taller.</li>
+              <li><strong>Piezas Individuales y Salidas:</strong> Controla los componentes sueltos en estantería o gavetas. Mediante <strong>📤 Registrar Salida</strong> se da egreso formal a piezas (eliminándolas del listado activo al agotar su existencia o al retirar piezas con serial único) y se genera al instante una <strong>Nota de Salida imprimible</strong>.</li>
+              <li><strong>Equipos Completos:</strong> Permite registrar torres, laptops o servidores con su serial de chasis y detallar cada componente interno con su propio serial.</li>
+            </ul>
+
+            <h3 class="mt-20">Leyenda de Estados</h3>
+            <ul class="legend-list">
+              <li><span class="status-pill status-nuevo">Nuevo</span> Componente sin uso, sellado o recién adquirido.</li>
+              <li><span class="status-pill status-operativo">Operativo (Usado)</span> Pieza o equipo probado en banco de trabajo, 100% funcional.</li>
+              <li><span class="status-pill status-revision">En Revisión</span> Pendiente por diagnóstico (test de memoria, CrystalDisk, voltaje).</li>
+              <li><span class="status-pill status-danado">Dañado / Descarte</span> Defectuoso guardado únicamente para extracción de repuestos.</li>
+            </ul>
+          </div>
+
+          <div class="guide-card">
+            <h3>Instrucciones de Uso del Programa</h3>
+            <ol class="steps-list">
+              <li><strong>Control de Seriales:</strong> Todo equipo y pieza cuenta con campo de Serial dedicado. Si el componente no tiene etiqueta o serial visible, marque la casilla <strong>"Sin serial"</strong>.</li>
+              <li><strong>Piezas con serial único vs. lotes:</strong> Si registra una pieza con serial específico, la cantidad se mantiene en <code>1</code> para garantizar trazabilidad individual.</li>
+              <li><strong>Bloqueo por Solicitud Activa:</strong> Mientras una pieza o equipo tenga una solicitud de edición pendiente de revisión, quedará marcada con <code>🔒 Con solicitud activa</code> y bloqueada contra modificaciones hasta que el Administrador la apruebe o rechace.</li>
+              <li><strong>Roles:</strong> Los <strong>Técnicos</strong> registran nuevos equipos/piezas y envían solicitudes de modificación; el <strong>Administrador</strong> aplica cambios directos, aprueba o rechaza solicitudes, elimina registros y audita la bitácora.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 1: REGISTRO / EDICIÓN DE PIEZA INDIVIDUAL                     -->
+  <!-- =================================================================== -->
+  <div id="item-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">Registrar Nueva Pieza</h3>
+        <button type="button" class="close-btn" id="btn-close-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="item-form">
+        <div class="modal-scroll-body">
+          <div id="item-tech-edit-notice" class="alert alert-warning hidden" style="margin-top:0; margin-bottom:14px;">
+            <strong>Modo Solicitud (Técnico):</strong> Los cambios que realice aquí no se aplicarán de inmediato; se enviarán al <strong>Administrador</strong> para su revisión y aprobación.
+          </div>
+
+          <input type="hidden" id="item-doc-id" />
+
+          <div class="form-group code-box">
+            <label for="item-code">Código de Inventario (Generado Aleatoriamente)</label>
+            <input type="text" id="item-code" readonly required />
+            <small id="code-help-text" class="help-text">Prefijo automático según categoría (ej. RAM-XXXXXX, CPU-XXXXXX, ALM-XXXXXX).</small>
+          </div>
+
+          <div class="form-section-title">Datos de Identificación</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="item-name">Nombre de la Pieza *</label>
+              <input type="text" id="item-name" placeholder="Ej. Memoria RAM DDR4 8GB 3200MHz" required />
+            </div>
+            <div class="form-group">
+              <label for="item-category">Categoría *</label>
+              <select id="item-category" required>
+                <option value="Procesador (CPU)">Procesador (CPU)</option>
+                <option value="Memoria RAM">Memoria RAM</option>
+                <option value="Almacenamiento (SSD/HDD)">Almacenamiento (SSD/HDD)</option>
+                <option value="Tarjeta Madre (Motherboard)">Tarjeta Madre (Motherboard)</option>
+                <option value="Fuente de Poder (PSU)">Fuente de Poder (PSU)</option>
+                <option value="Tarjeta Gráfica (GPU)">Tarjeta Gráfica (GPU)</option>
+                <option value="Case / Gabinete">Case / Gabinete</option>
+                <option value="Pantalla / Monitor">Pantalla / Monitor</option>
+                <option value="Periféricos / Cables">Periféricos / Cables</option>
+                <option value="Redes / Conectividad">Redes / Conectividad</option>
+                <option value="Otro">Otro</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="item-brand">Marca / Modelo</label>
+              <input type="text" id="item-brand" placeholder="Ej. Kingston Fury Beast" />
+            </div>
+            <div class="form-group">
+              <label for="item-serial">Serial de la Pieza (S/N) *</label>
+              <div class="serial-input-group">
+                <input type="text" id="item-serial" placeholder="Ej. SN-98421A09" required />
+                <label class="checkbox-inline" for="item-no-serial">
+                  <input type="checkbox" id="item-no-serial" />
+                  <span>Sin serial</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-section-title">Existencias, Estado y Ubicación</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="item-qty">Cantidad en Stock *</label>
+              <input type="number" id="item-qty" min="0" value="1" required />
+              <small id="qty-serial-hint" class="help-text">Con serial único la cantidad es 1 por trazabilidad.</small>
+            </div>
+            <div class="form-group">
+              <label for="item-status">Estado Físico / Técnico *</label>
+              <select id="item-status" required>
+                <option value="Nuevo">Nuevo</option>
+                <option value="Operativo (Usado)">Operativo (Usado)</option>
+                <option value="En Revisión">En Revisión</option>
+                <option value="Dañado / Descarte">Dañado / Descarte</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="item-location">Ubicación en Taller</label>
+            <input type="text" id="item-location" placeholder="Ej. Estante A - Gaveta 3" />
+          </div>
+
+          <div class="form-group">
+            <label for="item-notes">Observaciones Técnicas</label>
+            <textarea id="item-notes" rows="2" placeholder="Detalles de compatibilidad, voltaje, pruebas realizadas..."></textarea>
+          </div>
+
+          <div id="item-edit-reason-group" class="form-group hidden">
+            <label for="item-edit-reason">Motivo de la Solicitud de Edición *</label>
+            <textarea id="item-edit-reason" rows="2" placeholder="Explique brevemente por qué necesita corregir este registro..."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="btn-cancel-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-item">Guardar Pieza</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 2: REGISTRO / EDICIÓN DE EQUIPO COMPLETO Y SUS PIEZAS         -->
+  <!-- =================================================================== -->
+  <div id="equip-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="eq-modal-title">Registrar Equipo Completo</h3>
+        <button type="button" class="close-btn" id="btn-close-eq-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="equip-form">
+        <div class="modal-scroll-body">
+          <div id="eq-tech-edit-notice" class="alert alert-warning hidden" style="margin-top:0; margin-bottom:14px;">
+            <strong>Modo Solicitud (Técnico):</strong> Las modificaciones propuestas a este equipo se enviarán al <strong>Administrador</strong> para su aprobación antes de actualizar el inventario.
+          </div>
+
+          <input type="hidden" id="eq-doc-id" />
+
+          <div class="form-group code-box">
+            <label for="eq-code">Código Único del Equipo</label>
+            <input type="text" id="eq-code" readonly required />
+            <small id="eq-code-help-text" class="help-text">Prefijo automático según tipo de equipo (ej. PC-XXXXXX, LAP-XXXXXX, SRV-XXXXXX).</small>
+          </div>
+
+          <div class="form-section-title">Información General del Equipo</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="eq-name">Nombre / Identificación del Equipo *</label>
+              <input type="text" id="eq-name" placeholder="Ej. PC Oficina Recepción #02" required />
+            </div>
+            <div class="form-group">
+              <label for="eq-type">Tipo de Equipo *</label>
+              <select id="eq-type" required>
+                <option value="PC de Escritorio (Torre)">PC de Escritorio (Torre)</option>
+                <option value="Laptop / Portátil">Laptop / Portátil</option>
+                <option value="All-in-One (Todo en Uno)">All-in-One (Todo en Uno)</option>
+                <option value="Servidor">Servidor</option>
+                <option value="Otro Equipo">Otro Equipo</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="eq-brand">Marca / Modelo del Equipo</label>
+              <input type="text" id="eq-brand" placeholder="Ej. HP ProDesk 400 G6 / Clon ATX" />
+            </div>
+            <div class="form-group">
+              <label for="eq-serial">Serial del Equipo / Chasis (S/N) *</label>
+              <div class="serial-input-group">
+                <input type="text" id="eq-serial" placeholder="Ej. MXL02419KW" required />
+                <label class="checkbox-inline" for="eq-no-serial">
+                  <input type="checkbox" id="eq-no-serial" />
+                  <span>Sin serial</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="eq-status">Estado General del Equipo *</label>
+              <select id="eq-status" required>
+                <option value="Operativo">Operativo</option>
+                <option value="En Revisión">En Revisión</option>
+                <option value="Para Despiece">Para Despiece</option>
+                <option value="Dañado / Descarte">Dañado / Descarte</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="eq-location">Ubicación / Departamento Asignado</label>
+              <input type="text" id="eq-location" placeholder="Ej. Mesa de Trabajo 1 / Administración" />
+            </div>
+          </div>
+
+          <div class="parts-builder-box">
+            <div class="parts-builder-header">
+              <div>
+                <strong>Piezas / Componentes Instalados en este Equipo</strong>
+                <small class="help-text" style="margin-top:2px;">Cada pieza interna suma al inventario general y conserva su propio serial.</small>
+              </div>
+              <button type="button" id="btn-add-eq-part" class="btn btn-outline btn-sm">+ Agregar Pieza</button>
+            </div>
+
+            <div id="eq-parts-container" class="eq-parts-container"></div>
+          </div>
+
+          <div class="form-group mt-16">
+            <label for="eq-notes">Observaciones del Equipo</label>
+            <textarea id="eq-notes" rows="2" placeholder="Bien Nacional, fallas reportadas, detalles de configuración..."></textarea>
+          </div>
+
+          <div id="eq-edit-reason-group" class="form-group hidden">
+            <label for="eq-edit-reason">Motivo de la Solicitud de Edición *</label>
+            <textarea id="eq-edit-reason" rows="2" placeholder="Explique brevemente por qué solicita modificar este equipo..."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="btn-cancel-eq-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-equip">Guardar Equipo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 3: VER DETALLE DE PIEZAS DE UN EQUIPO                         -->
+  <!-- =================================================================== -->
+  <div id="equip-detail-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="detail-eq-title">Detalle de Componentes del Equipo</h3>
+        <button type="button" class="close-btn" id="btn-close-detail-modal" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-scroll-body">
+        <div id="detail-eq-body"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btn-close-detail-footer">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 4: COMPARACIÓN Y APROBACIÓN DE SOLICITUD (ADMINISTRADOR)      -->
+  <!-- =================================================================== -->
+  <div id="request-review-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-review">
+      <div class="modal-header">
+        <h3 id="review-req-title">Revisión de Solicitud de Edición</h3>
+        <button type="button" class="close-btn" id="btn-close-review-modal" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-scroll-body">
+        <div id="review-req-body"></div>
+        <div id="review-admin-comment-box" class="form-group mt-12" style="margin-bottom:0;">
+          <label for="review-admin-comment" style="font-size:0.8rem;">Comentario del Administrador (opcional al aprobar, recomendado al rechazar)</label>
+          <textarea id="review-admin-comment" rows="2" placeholder="Ej. Cambio verificado y aprobado / Serial no coincide..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer" id="review-req-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-close-review-footer">Cerrar</button>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-reject-request">Rechazar Cambio</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-approve-request">Aprobar y Aplicar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- MODAL 5: SALIDA DE PIEZAS Y GENERACIÓN DE COMPROBANTE IMPRIMIBLE    -->
+  <!-- =================================================================== -->
+  <div id="salida-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3>📤 Registrar Salida de Piezas</h3>
+        <button type="button" class="close-btn" id="btn-close-salida-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="salida-form">
+        <div class="modal-scroll-body">
+          <div id="salida-tech-notice" class="alert alert-warning hidden" style="margin-top:0; margin-bottom:14px;">
+            <strong>Modo Solicitud (Técnico):</strong> La salida propuesta se enviará al <strong>Administrador</strong> para su aprobación antes de descontar o eliminar las piezas del inventario activo.
+          </div>
+
+          <div class="form-section-title" style="margin-top:0;">1. Selección de Piezas a Retirar</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="salida-piece-search">Filtrar Pieza Disponible</label>
+              <input type="text" id="salida-piece-search" placeholder="Buscar por código, nombre, marca o serial..." />
+            </div>
+            <div class="form-group">
+              <label for="salida-piece-select">Pieza en Inventario *</label>
+              <div class="serial-input-group">
+                <select id="salida-piece-select"></select>
+                <button type="button" id="btn-salida-add-piece" class="btn btn-primary btn-sm">+ Agregar</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="salida-selected-list" class="salida-selected-list"></div>
+
+          <div class="form-section-title">2. Motivo y Destino de la Salida</div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="salida-reason-type">Motivo de Salida *</label>
+              <select id="salida-reason-type" required>
+                <option value="Instalación / Reparación en Equipo">Instalación / Reparación en Equipo</option>
+                <option value="Entrega / Asignación a Usuario o Área">Entrega / Asignación a Usuario o Área</option>
+                <option value="Préstamo Temporal">Préstamo Temporal</option>
+                <option value="Descarte / Baja Definitiva">Descarte / Baja Definitiva</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="salida-recipient">Receptor / Técnico / Área Destino *</label>
+              <input type="text" id="salida-recipient" placeholder="Ej. Ing. Carlos Pérez / Dpto. Administración" required />
+            </div>
+          </div>
+
+          <div id="salida-equip-group" class="form-group">
+            <label for="salida-equip-select">Vincular a Equipo Registrado (opcional: añade la pieza al equipo)</label>
+            <select id="salida-equip-select">
+              <option value="">-- Seleccione un equipo registrado (opcional) --</option>
+            </select>
+            <small class="help-text">Si elige un equipo, las piezas retiradas se incorporarán automáticamente a sus componentes internos.</small>
+          </div>
+
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="salida-notes">Observaciones / Justificación de Salida</label>
+            <textarea id="salida-notes" rows="2" placeholder="Orden de servicio, falla atendida, condiciones de entrega..."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="btn-cancel-salida-modal">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-confirm-salida">Confirmar Salida e Imprimir</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICACIONES EN TIEMPO REAL -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- SCRIPTS MODULARES -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

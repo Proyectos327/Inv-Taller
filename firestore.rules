@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasActiveProfile() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.active != false;
+    }
+
+    function isAdmin() {
+      return hasActiveProfile() &&
+        get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == "admin";
+    }
+
+    // Perfiles de acceso (gestionados directamente desde Firebase Console)
+    match /usuarios/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+
+    // Inventario individual de piezas / componentes
+    // Nota: Solo el administrador edita registros directamente;
+    // los técnicos crean piezas nuevas o envían solicitudes de edición.
+    match /inventario/{itemId} {
+      allow read: if hasActiveProfile();
+      allow create: if hasActiveProfile();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Inventario de equipos completos (con desglose de piezas internas)
+    match /equipos/{eqId} {
+      allow read: if hasActiveProfile();
+      allow create: if hasActiveProfile();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Solicitudes de edición enviadas por técnicos para aprobación del administrador
+    match /solicitudes_edicion/{reqId} {
+      allow create: if hasActiveProfile() &&
+        request.resource.data.status == "pendiente" &&
+        request.resource.data.requestedByUid == request.auth.uid;
+      allow read: if isAdmin() || (
+        hasActiveProfile() && resource.data.requestedByUid == request.auth.uid
+      );
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Bitácora de auditoría
+    match /auditoria/{logId} {
+      allow create: if hasActiveProfile();
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
